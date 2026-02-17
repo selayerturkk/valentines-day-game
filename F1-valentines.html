@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<title>boracık ve selaycık'ın hikayesi</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { margin: 0; overflow-x: hidden; background: #0a0a0a; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+  #root { min-height: 100vh; }
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: #0a0a0a; }
+  ::-webkit-scrollbar-thumb { background: #E10600; border-radius: 3px; }
+  @keyframes fadeIn{from{opacity:0}to{opacity:1}}
+  @keyframes bounceIn{0%{transform:scale(.3);opacity:0}50%{transform:scale(1.05)}70%{transform:scale(.95)}100%{transform:scale(1);opacity:1}}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.03)}}
+  @keyframes confettiFall{0%{transform:translateY(-10vh) rotate(0deg);opacity:1}100%{transform:translateY(110vh) rotate(720deg);opacity:0}}
+  @keyframes heartbeat{0%,100%{transform:scale(1)}14%{transform:scale(1.15)}28%{transform:scale(1)}42%{transform:scale(1.15)}70%{transform:scale(1)}}
+  @keyframes shimmer{0%{background-position:0% center}100%{background-position:200% center}}
+  @keyframes floatParticle{0%{transform:translateY(100vh) rotate(0deg);opacity:0}10%{opacity:1}90%{opacity:1}100%{transform:translateY(-100vh) rotate(360deg);opacity:0}}
+  @keyframes popIn{0%{transform:scale(0);opacity:0}80%{transform:scale(1.2)}100%{transform:scale(1);opacity:1}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script>
+const { useState, useEffect, useCallback, useRef } = React;
+const e = React.createElement;
+
+const pitStops = [
+  { id:1, icon:"☕", location:"Starbucks / The Union", subtitle:"UMich", text:"İlk defa tanışmamızın en sevdiğim yer Starbucksta tüm sülelemizle olması çok komikti bence. Güzel bir başlangıç yani. Ayrıca renk körü olduğuna inanmıyorum hala.", color:"#00704A" },
+  { id:2, icon:"🏠", location:"Bursley Dorm", subtitle:"UMich Campus", text:"Günün 38 saatini birlikte geçirdiğimiz ve belki de ilk birbirimizden SIRF YAKIN OTURDUĞUMUZ İÇİN hoşlanmaya başladığımız yer :)", color:"#FFB81C" },
+  { id:3, icon:"🏎️", location:"F1 Circuit", subtitle:"Avustralya GP", text:"En heyecanlı Avustralya GP'i, benim için yaptığın ilk (ama son değil) tatlı şey yarışı ve en iyi doğum günüm 2024'ün Martıydı… Jacob'a asisti için selamlar tekrardan.", color:"#E10600" },
+  { id:4, icon:"🚗", location:"Car Wash", subtitle:"Eksi Derecede", text:"Hava eksi derece olsa bile beni araba yıkamaya sürüklemen… Ama aslında hoşuma gidiyor çünkü beni her yerden alıp her yere bırakıyorsun, bi de bana su atarak beni sinir ediyorsun. Hala tatlısın ama.", color:"#4FC3F7" },
+  { id:5, icon:"🛒", location:"Meijer Store", subtitle:"Alışveriş Zamanı", text:"Boraaa sence bu yumurta beyazı lavaşı alıyım mı yoksa gereksiz miiii? Bir de canım çok cinnabon çekti offff", color:"#E53935" },
+  { id:6, icon:"🏟️", location:"Michigan Stadium", subtitle:"The Big House", text:'Birlikte "dap me up bro" yapmadan mezun olmak da yok!', color:"#00274C" },
+  { id:7, icon:"📚", location:"Hatcher Library", subtitle:"Basement", text:"Mezun olduktan yıllar sonra Hatcher'a gelip basement'daki Bora ❤️ Selay'a bakıcaz. Pinky promise verdin bozamazsın :)", color:"#7B1FA2" },
+];
+
+const ROAD_TOTAL_LENGTH = 4000;
+const roadPoints = [];
+for (let i = 0; i <= 200; i++) {
+  const t = i / 200;
+  roadPoints.push({
+    x: t * ROAD_TOTAL_LENGTH,
+    y: Math.sin(t * Math.PI * 4) * 80 + Math.sin(t * Math.PI * 2.5) * 50 + Math.cos(t * Math.PI * 6) * 30
+  });
+}
+
+function getPointAtDistance(dist) {
+  const t = Math.max(0, Math.min(1, dist / ROAD_TOTAL_LENGTH));
+  const idx = t * (roadPoints.length - 1);
+  const i = Math.floor(idx);
+  const frac = idx - i;
+  if (i >= roadPoints.length - 1) return roadPoints[roadPoints.length - 1];
+  return {
+    x: roadPoints[i].x + (roadPoints[i+1].x - roadPoints[i].x) * frac,
+    y: roadPoints[i].y + (roadPoints[i+1].y - roadPoints[i].y) * frac
+  };
+}
+
+function getAngleAtDistance(dist) {
+  const p1 = getPointAtDistance(dist - 5);
+  const p2 = getPointAtDistance(dist + 5);
+  return Math.atan2(p2.y - p1.y, p2.x - p1.x) * (180 / Math.PI);
+}
+
+const stopDistances = pitStops.map((_, i) => ((i + 1) / 8.5) * ROAD_TOTAL_LENGTH);
+const finishDistance = ROAD_TOTAL_LENGTH * 0.95;
+
+class FerrariEngine {
+  constructor() { this.ctx = null; this.oscillators = []; this.gainNode = null; this.running = false; }
+  start() {
+    if (this.running) return;
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.gainNode = this.ctx.createGain();
+      this.gainNode.gain.setValueAtTime(0.12, this.ctx.currentTime);
+      this.gainNode.connect(this.ctx.destination);
+      const mk = (type, freq, gain) => {
+        const o = this.ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, this.ctx.currentTime);
+        const g = this.ctx.createGain(); g.gain.setValueAtTime(gain, this.ctx.currentTime);
+        o.connect(g); g.connect(this.gainNode); o.start(); return o;
+      };
+      const o1 = mk("sawtooth", 85, 0.3);
+      const o2 = mk("sawtooth", 170, 0.15);
+      const o3 = mk("triangle", 42, 0.25);
+      const lfo = this.ctx.createOscillator(); lfo.type = "sine"; lfo.frequency.setValueAtTime(8, this.ctx.currentTime);
+      const lg = this.ctx.createGain(); lg.gain.setValueAtTime(15, this.ctx.currentTime);
+      lfo.connect(lg); lg.connect(o1.frequency); lg.connect(o2.frequency); lfo.start();
+      this.oscillators = [o1, o2, o3, lfo]; this.running = true;
+    } catch(e) {}
+  }
+  setRPM(speed) {
+    if (!this.running || !this.ctx) return;
+    const rpm = 85 + speed * 3; const now = this.ctx.currentTime;
+    if (this.oscillators[0]) this.oscillators[0].frequency.setTargetAtTime(rpm, now, 0.1);
+    if (this.oscillators[1]) this.oscillators[1].frequency.setTargetAtTime(rpm*2, now, 0.1);
+    if (this.oscillators[2]) this.oscillators[2].frequency.setTargetAtTime(rpm*0.5, now, 0.1);
+    if (this.gainNode) { const v = 0.06 + (speed/100)*0.14; this.gainNode.gain.setTargetAtTime(Math.min(v,0.2), now, 0.1); }
+  }
+  stop() {
+    if (!this.running) return;
+    this.oscillators.forEach(o => { try { o.stop(); } catch(e) {} });
+    this.oscillators = [];
+    if (this.ctx) { try { this.ctx.close(); } catch(e) {} }
+    this.ctx = null; this.running = false;
+  }
+}
+
+function F1Valentine() {
+  const [gameState, setGameState] = useState("intro");
+  const [currentStop, setCurrentStop] = useState(0);
+  const [carDistance, setCarDistance] = useState(0);
+  const [showCard, setShowCard] = useState(false);
+  const [confetti, setConfetti] = useState([]);
+  const [particles, setParticles] = useState([]);
+  const [showValentine, setShowValentine] = useState(false);
+  const [revealText, setRevealText] = useState(false);
+  const [lightsOut, setLightsOut] = useState(0);
+  const [showCheckered, setShowCheckered] = useState(false);
+  const [speed, setSpeed] = useState(0);
+  const [isMobile, setIsMobile] = useState(false);
+  const [mobileAccel, setMobileAccel] = useState(false);
+  const [reachedStop, setReachedStop] = useState(false);
+
+  const engineRef = useRef(null);
+  const animFrameRef = useRef(null);
+  const carDistRef = useRef(0);
+  const speedRef = useRef(0);
+  const keysPressedRef = useRef({});
+  const gameStateRef = useRef("intro");
+  const currentStopRef = useRef(0);
+  const reachedStopRef = useRef(false);
+  const canvasRef = useRef(null);
+  const mobileAccelRef = useRef(false);
+
+  useEffect(() => { setIsMobile(/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) || window.innerWidth < 768); }, []);
+  useEffect(() => { gameStateRef.current = gameState; }, [gameState]);
+  useEffect(() => { currentStopRef.current = currentStop; }, [currentStop]);
+  useEffect(() => { reachedStopRef.current = reachedStop; }, [reachedStop]);
+
+  useEffect(() => {
+    setParticles(Array.from({length:15}, (_,i) => ({
+      id:i, x:Math.random()*100, y:Math.random()*100, size:Math.random()*4+2, opacity:Math.random()*0.3+0.1, speed:Math.random()*20+10
+    })));
+  }, []);
+
+  const generateConfetti = useCallback(() => {
+    const colors = ["#E10600","#FFD700","#FF69B4","#FF1493","#FFFFFF","#FFA500","#FF4081"];
+    setConfetti(Array.from({length:150}, (_,i) => ({
+      id:i, x:Math.random()*100, y:-10-Math.random()*20, rotation:Math.random()*360,
+      scale:Math.random()*1+0.5, color:colors[Math.floor(Math.random()*colors.length)],
+      type:Math.random()>0.6?"heart":"confetti", delay:Math.random()*2, duration:Math.random()*3+2
+    })));
+  }, []);
+
+  useEffect(() => {
+    const down = ev => { if(["ArrowUp","ArrowRight","ArrowDown","ArrowLeft"," "].includes(ev.key)){ev.preventDefault();keysPressedRef.current[ev.key]=true;} };
+    const up = ev => { if(["ArrowUp","ArrowRight","ArrowDown","ArrowLeft"," "].includes(ev.key)){ev.preventDefault();keysPressedRef.current[ev.key]=false;} };
+    window.addEventListener("keydown",down); window.addEventListener("keyup",up);
+    return () => { window.removeEventListener("keydown",down); window.removeEventListener("keyup",up); };
+  }, []);
+
+  useEffect(() => {
+    if (gameState !== "racing") return;
+    if (!engineRef.current) engineRef.current = new FerrariEngine();
+    let lastTime = performance.now();
+    const loop = time => {
+      const dt = Math.min((time-lastTime)/1000, 0.05); lastTime = time;
+      if (gameStateRef.current !== "racing") { animFrameRef.current = requestAnimationFrame(loop); return; }
+      const keys = keysPressedRef.current; const mobile = mobileAccelRef.current;
+      let spd = speedRef.current;
+      const accel = keys["ArrowUp"]||keys["ArrowRight"]||keys[" "]||mobile;
+      const brake = keys["ArrowDown"]||keys["ArrowLeft"];
+      if (reachedStopRef.current) spd = Math.max(0, spd-200*dt);
+      else if (accel&&!brake) spd = Math.min(spd+120*dt, 100);
+      else if (brake) spd = Math.max(0, spd-180*dt);
+      else spd = Math.max(0, spd-60*dt);
+      speedRef.current = spd; setSpeed(spd);
+      if (spd>0 && !engineRef.current.running) engineRef.current.start();
+      if (engineRef.current.running) engineRef.current.setRPM(spd);
+      if (spd===0 && engineRef.current.running) engineRef.current.stop();
+      const newDist = carDistRef.current + spd*dt*8;
+      const nextIdx = currentStopRef.current;
+      const nextDist = nextIdx<7 ? stopDistances[nextIdx] : finishDistance;
+      if (newDist >= nextDist && !reachedStopRef.current) {
+        carDistRef.current = nextDist; setCarDistance(nextDist);
+        setReachedStop(true); reachedStopRef.current = true;
+        speedRef.current = 0; setSpeed(0);
+        if (engineRef.current.running) engineRef.current.stop();
+        if (nextIdx<7) {
+          setTimeout(() => { setCurrentStop(nextIdx+1); currentStopRef.current=nextIdx+1; setShowCard(true); }, 500);
+        } else {
+          setShowCheckered(true);
+          setTimeout(() => { setGameState("finale"); gameStateRef.current="finale"; generateConfetti(); setTimeout(()=>setRevealText(true),1000); setTimeout(()=>setShowValentine(true),3000); }, 2000);
+        }
+      } else if (!reachedStopRef.current) { carDistRef.current = newDist; setCarDistance(newDist); }
+      animFrameRef.current = requestAnimationFrame(loop);
+    };
+    animFrameRef.current = requestAnimationFrame(loop);
+    return () => { if(animFrameRef.current) cancelAnimationFrame(animFrameRef.current); };
+  }, [gameState, generateConfetti]);
+
+  useEffect(() => {
+    if (gameState !== "racing") return;
+    const canvas = canvasRef.current; if (!canvas) return;
+    function rr(ctx,x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.lineTo(x+w-r,y);ctx.quadraticCurveTo(x+w,y,x+w,y+r);ctx.lineTo(x+w,y+h-r);ctx.quadraticCurveTo(x+w,y+h,x+w-r,y+h);ctx.lineTo(x+r,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-r);ctx.lineTo(x,y+r);ctx.quadraticCurveTo(x,y,x+r,y);ctx.closePath();}
+    const draw = () => {
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio||2;
+      const rect = canvas.getBoundingClientRect();
+      canvas.width = rect.width*dpr; canvas.height = rect.height*dpr;
+      ctx.scale(dpr,dpr);
+      const w = rect.width, h = rect.height;
+      ctx.clearRect(0,0,w,h);
+      const carPt = getPointAtDistance(carDistRef.current);
+      const viewX = carPt.x - w*0.3;
+      ctx.fillStyle = "#0a1a0a"; ctx.fillRect(0,0,w,h);
+      ctx.strokeStyle = "rgba(225,6,0,0.03)"; ctx.lineWidth = 1;
+      for (let gx = -((viewX%50)+50)%50; gx<w; gx+=50) { ctx.beginPath(); ctx.moveTo(gx,0); ctx.lineTo(gx,h); ctx.stroke(); }
+      const cy = h/2; let s = false;
+      // Road glow
+      ctx.beginPath(); s=false;
+      for (let i=0;i<roadPoints.length;i++){const px=roadPoints[i].x-viewX,py=cy+roadPoints[i].y;if(px<-100||px>w+100)continue;if(!s){ctx.moveTo(px,py);s=true;}else ctx.lineTo(px,py);}
+      ctx.strokeStyle="rgba(255,255,255,0.05)";ctx.lineWidth=70;ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();
+      // Road surface
+      ctx.beginPath(); s=false;
+      for(let i=0;i<roadPoints.length;i++){const px=roadPoints[i].x-viewX,py=cy+roadPoints[i].y;if(px<-100||px>w+100)continue;if(!s){ctx.moveTo(px,py);s=true;}else ctx.lineTo(px,py);}
+      ctx.strokeStyle="#1e1e1e";ctx.lineWidth=56;ctx.stroke();
+      // Curbs
+      for(const off of[-30,30]){ctx.beginPath();s=false;
+        for(let i=0;i<roadPoints.length;i++){const px=roadPoints[i].x-viewX;const a=i<roadPoints.length-1?Math.atan2(roadPoints[Math.min(i+1,roadPoints.length-1)].y-roadPoints[i].y,roadPoints[Math.min(i+1,roadPoints.length-1)].x-roadPoints[i].x):0;const py=cy+roadPoints[i].y+Math.cos(a)*off;const ppx=px-Math.sin(a)*off;if(ppx<-100||ppx>w+100)continue;if(!s){ctx.moveTo(ppx,py);s=true;}else ctx.lineTo(ppx,py);}
+        ctx.strokeStyle="rgba(225,6,0,0.4)";ctx.lineWidth=3;ctx.setLineDash([12,12]);ctx.stroke();ctx.setLineDash([]);
+      }
+      // Center dashes
+      ctx.beginPath();s=false;
+      for(let i=0;i<roadPoints.length;i++){const px=roadPoints[i].x-viewX,py=cy+roadPoints[i].y;if(px<-100||px>w+100)continue;if(!s){ctx.moveTo(px,py);s=true;}else ctx.lineTo(px,py);}
+      ctx.strokeStyle="rgba(255,255,255,0.15)";ctx.lineWidth=2;ctx.setLineDash([20,20]);ctx.stroke();ctx.setLineDash([]);
+      // Pit stops
+      stopDistances.forEach((dist,i)=>{const pt=getPointAtDistance(dist);const sx=pt.x-viewX,sy=cy+pt.y;if(sx<-50||sx>w+50)return;const visited=i<currentStopRef.current;
+        if(!visited){ctx.beginPath();ctx.arc(sx,sy,25,0,Math.PI*2);ctx.fillStyle="rgba(225,6,0,0.15)";ctx.fill();}
+        ctx.beginPath();ctx.arc(sx,sy,14,0,Math.PI*2);ctx.fillStyle=visited?"#E10600":"rgba(40,40,40,0.9)";ctx.fill();
+        ctx.strokeStyle=visited?"#E10600":"rgba(255,255,255,0.3)";ctx.lineWidth=2;ctx.stroke();
+        ctx.fillStyle="white";ctx.font="bold 11px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(""+(i+1),sx,sy);
+        ctx.font="18px serif";ctx.fillText(pitStops[i].icon,sx,sy-30);
+        ctx.font="9px sans-serif";ctx.fillStyle=visited?"rgba(225,6,0,0.8)":"rgba(255,255,255,0.4)";ctx.fillText(pitStops[i].location,sx,sy-42);
+      });
+      // Finish
+      const finPt=getPointAtDistance(finishDistance);const fx=finPt.x-viewX,fy=cy+finPt.y;
+      if(fx>-50&&fx<w+50){for(let row=-4;row<4;row++)for(let col=0;col<3;col++){ctx.fillStyle=(row+col)%2===0?"white":"black";ctx.globalAlpha=0.7;ctx.fillRect(fx-9+col*6,fy+row*6,6,6);}ctx.globalAlpha=1;}
+      // Car
+      const carAngle=getAngleAtDistance(carDistRef.current);const ccx=carPt.x-viewX,ccy=cy+carPt.y;
+      ctx.save();ctx.translate(ccx,ccy);ctx.rotate(carAngle*Math.PI/180);
+      if(speedRef.current>5){ctx.beginPath();ctx.ellipse(-18,0,10+Math.random()*8,4,0,0,Math.PI*2);ctx.fillStyle="rgba(255,"+(100+Math.random()*80|0)+",0,"+(0.3+Math.random()*0.3).toFixed(2)+")";ctx.fill();}
+      ctx.beginPath();ctx.moveTo(18,0);ctx.lineTo(-10,-8);ctx.lineTo(-14,-6);ctx.lineTo(-16,0);ctx.lineTo(-14,6);ctx.lineTo(-10,8);ctx.closePath();
+      const cg=ctx.createLinearGradient(-16,-8,18,8);cg.addColorStop(0,"#8B0000");cg.addColorStop(0.5,"#E10600");cg.addColorStop(1,"#FF2020");ctx.fillStyle=cg;ctx.fill();ctx.strokeStyle="#FF4444";ctx.lineWidth=1;ctx.stroke();
+      ctx.beginPath();ctx.moveTo(8,-3);ctx.lineTo(2,-6);ctx.lineTo(2,6);ctx.lineTo(8,3);ctx.closePath();ctx.fillStyle="rgba(100,200,255,0.3)";ctx.fill();
+      ctx.fillStyle="#111";ctx.fillRect(-10,-10,5,3);ctx.fillRect(-10,7,5,3);ctx.fillRect(6,-10,5,3);ctx.fillRect(6,7,5,3);
+      ctx.restore();
+      if(speedRef.current>40){const nl=Math.floor(speedRef.current/15);ctx.strokeStyle="rgba(225,6,0,"+(speedRef.current/400).toFixed(2)+")";ctx.lineWidth=1;for(let i=0;i<nl;i++){const lx=ccx-30-Math.random()*60,ly=ccy-20+Math.random()*40,len=10+Math.random()*20;ctx.beginPath();ctx.moveTo(lx,ly);ctx.lineTo(lx-len,ly);ctx.stroke();}}
+      // HUD
+      ctx.fillStyle="rgba(0,0,0,0.6)";rr(ctx,10,10,120,50,8);ctx.fill();ctx.strokeStyle="rgba(225,6,0,0.3)";ctx.lineWidth=1;rr(ctx,10,10,120,50,8);ctx.stroke();
+      ctx.fillStyle="rgba(255,255,255,0.5)";ctx.font="9px sans-serif";ctx.textAlign="left";ctx.textBaseline="alphabetic";ctx.fillText("KM/H",22,26);
+      ctx.fillStyle="#E10600";ctx.font="bold 24px sans-serif";ctx.fillText(Math.round(speedRef.current*3.2),22,50);
+      const progress=carDistRef.current/finishDistance;
+      ctx.fillStyle="rgba(0,0,0,0.6)";rr(ctx,w-160,10,150,30,8);ctx.fill();
+      ctx.fillStyle="rgba(255,255,255,0.2)";rr(ctx,w-150,18,130,14,5);ctx.fill();
+      ctx.fillStyle="#E10600";rr(ctx,w-150,18,130*Math.min(progress,1),14,5);ctx.fill();
+      ctx.fillStyle="white";ctx.font="bold 9px sans-serif";ctx.textAlign="center";ctx.fillText(Math.round(progress*100)+"%",w-85,28);
+      requestAnimationFrame(draw);
+    };
+    const raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [gameState]);
+
+  const startRace = () => {
+    setLightsOut(1);
+    setTimeout(()=>setLightsOut(2),500);
+    setTimeout(()=>setLightsOut(3),1000);
+    setTimeout(()=>setLightsOut(4),1500);
+    setTimeout(()=>setLightsOut(5),2000);
+    setTimeout(()=>{setLightsOut(6);setTimeout(()=>{setGameState("racing");gameStateRef.current="racing";},800);},2500);
+  };
+
+  const closeCard = () => { setShowCard(false); setReachedStop(false); reachedStopRef.current = false; };
+
+  const resetAll = () => {
+    if(engineRef.current)engineRef.current.stop();
+    setGameState("intro");gameStateRef.current="intro";setCurrentStop(0);currentStopRef.current=0;
+    setCarDistance(0);carDistRef.current=0;speedRef.current=0;setSpeed(0);setShowCard(false);
+    setConfetti([]);setShowValentine(false);setRevealText(false);setShowCheckered(false);setLightsOut(0);
+    setReachedStop(false);reachedStopRef.current=false;
+  };
+
+  const touchStart = () => { mobileAccelRef.current=true; setMobileAccel(true); };
+  const touchEnd = () => { mobileAccelRef.current=false; setMobileAccel(false); };
+
+  // --- RENDER ---
+  const bg = { minHeight:"100vh", background:"linear-gradient(180deg,#0a0a0a 0%,#1a0000 50%,#0a0a0a 100%)", fontFamily:"'Segoe UI',system-ui,-apple-system,sans-serif", overflow:"hidden", position:"relative", color:"white" };
+
+  const children = [];
+
+  // Particles
+  particles.forEach(p => {
+    children.push(e("div",{key:"p"+p.id,style:{position:"fixed",left:p.x+"%",top:p.y+"%",width:p.size,height:p.size,borderRadius:"50%",background:"rgba(225,6,0,"+p.opacity+")",animation:"floatParticle "+p.speed+"s infinite linear",pointerEvents:"none",zIndex:0}}));
+  });
+
+  // Carbon fiber
+  children.push(e("div",{key:"cf",style:{position:"fixed",inset:0,backgroundImage:"repeating-linear-gradient(45deg,transparent,transparent 2px,rgba(255,255,255,0.02) 2px,rgba(255,255,255,0.02) 4px)",pointerEvents:"none",zIndex:1}}));
+
+  // INTRO
+  if (gameState==="intro" && lightsOut===0) {
+    const infoCards = [["Pilot","boracık"],["Takım","Scuderia Ferrari"],["Pit Durakları","7"]];
+    children.push(e("div",{key:"intro",style:{position:"relative",zIndex:10,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",padding:"20px",animation:"fadeIn 1s ease-out"}},
+      e("div",{style:{fontSize:"80px",marginBottom:"10px",animation:"bounceIn 1s ease-out",filter:"drop-shadow(0 0 30px rgba(225,6,0,0.5))",transform:"scaleX(-1)"}},"🏎️"),
+      e("h1",{style:{fontSize:"clamp(22px,5vw,44px)",fontWeight:900,background:"linear-gradient(135deg,#E10600,#FF6B6B,#E10600)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",letterSpacing:"2px",marginBottom:"8px",textAlign:"center",lineHeight:1.3}},"boracık ve selaycık'ın hikayesi"),
+      e("div",{style:{fontSize:"clamp(14px,3vw,20px)",color:"rgba(255,255,255,0.6)",letterSpacing:"8px",textTransform:"uppercase",marginBottom:"40px"}},"2024 — 2026"),
+      e("div",{style:{width:"120px",height:"2px",background:"linear-gradient(90deg,transparent,#E10600,transparent)",marginBottom:"40px"}}),
+      e("div",{style:{display:"flex",gap:"20px",marginBottom:"40px",flexWrap:"wrap",justifyContent:"center"}},
+        ...infoCards.map(([label,value])=>e("div",{key:label,style:{background:"rgba(225,6,0,0.1)",border:"1px solid rgba(225,6,0,0.3)",borderRadius:"12px",padding:"15px 25px",textAlign:"center"}},
+          e("div",{style:{fontSize:"12px",color:"rgba(255,255,255,0.5)",textTransform:"uppercase",letterSpacing:"2px"}},label),
+          e("div",{style:{fontSize:"20px",fontWeight:700,color:"#E10600",marginTop:"4px"}},value)
+        ))
+      ),
+      e("button",{onClick:startRace,style:{background:"linear-gradient(135deg,#E10600,#B71C1C)",color:"white",border:"none",padding:"18px 50px",fontSize:"clamp(16px,3vw,22px)",fontWeight:800,borderRadius:"50px",cursor:"pointer",textTransform:"uppercase",letterSpacing:"3px",boxShadow:"0 0 30px rgba(225,6,0,0.4),0 10px 40px rgba(0,0,0,0.3)",transition:"all 0.3s ease"},onMouseEnter:ev=>{ev.currentTarget.style.transform="scale(1.05)"},onMouseLeave:ev=>{ev.currentTarget.style.transform="scale(1)"}},"🏁 Yarışı Başlat"),
+      e("div",{style:{marginTop:"30px",fontSize:"13px",color:"rgba(255,255,255,0.3)",textAlign:"center"}},isMobile?"Ekrana basılı tutarak sür ❤️":"Ok tuşlarıyla sür ❤️")
+    ));
+  }
+
+  // LIGHTS OUT
+  if (lightsOut>0 && lightsOut<=6 && gameState==="intro") {
+    children.push(e("div",{key:"lights",style:{position:"relative",zIndex:10,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",minHeight:"100vh",animation:"fadeIn 0.3s ease-out"}},
+      e("div",{style:{display:"flex",gap:"20px",marginBottom:"40px"}},
+        ...[1,2,3,4,5].map(light=>e("div",{key:light,style:{width:"clamp(30px,6vw,50px)",height:"clamp(30px,6vw,50px)",borderRadius:"50%",background:lightsOut>=light&&lightsOut<6?"#E10600":"#333",boxShadow:lightsOut>=light&&lightsOut<6?"0 0 20px #E10600,0 0 40px rgba(225,6,0,0.5)":"none",transition:"all 0.3s ease",border:"3px solid #444"}}))
+      ),
+      e("div",{style:{fontSize:"clamp(24px,5vw,40px)",fontWeight:900,color:lightsOut>=6?"#00FF00":"#E10600",textTransform:"uppercase",letterSpacing:"4px",textShadow:lightsOut>=6?"0 0 20px #00FF00":"0 0 20px rgba(225,6,0,0.5)"}},lightsOut<6?lightsOut+"/5":"SÖNDÜ! YARIŞ BAŞLADI!")
+    ));
+  }
+
+  // RACING
+  if (gameState==="racing") {
+    const headerParts = [];
+    headerParts.push(e("div",{key:"hl",style:{display:"flex",alignItems:"center",gap:"10px"}},
+      e("span",{style:{fontSize:"20px",transform:"scaleX(-1)",display:"inline-block"}},"🏎️"),
+      e("span",{style:{fontWeight:800,color:"#E10600",fontSize:"16px",textTransform:"uppercase"}},"boracık")
+    ));
+    headerParts.push(e("div",{key:"hc",style:{fontSize:"13px",color:"rgba(255,255,255,0.6)",textTransform:"uppercase",letterSpacing:"2px"}},"Durak "+currentStop+" / 7"));
+    headerParts.push(e("div",{key:"hr",style:{display:"flex",gap:"4px"}},
+      ...pitStops.map((_,i)=>e("div",{key:i,style:{width:"10px",height:"10px",borderRadius:"50%",background:i<currentStop?"#E10600":"rgba(255,255,255,0.2)",transition:"all 0.3s ease",boxShadow:i<currentStop?"0 0 6px rgba(225,6,0,0.5)":"none"}}))
+    ));
+
+    const racingChildren = [
+      e("div",{key:"header",style:{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"10px 20px",background:"rgba(0,0,0,0.8)",borderBottom:"1px solid rgba(225,6,0,0.2)",flexWrap:"wrap",gap:"8px",zIndex:20}},...headerParts),
+      e("canvas",{key:"canvas",ref:canvasRef,style:{flex:1,width:"100%",display:"block"},onTouchStart:touchStart,onTouchEnd:touchEnd})
+    ];
+
+    if (isMobile) {
+      racingChildren.push(e("div",{key:"mobileTouch",style:{position:"absolute",bottom:0,left:0,right:0,height:"120px",background:"linear-gradient(transparent,rgba(0,0,0,0.8))",display:"flex",alignItems:"center",justifyContent:"center",zIndex:20},onTouchStart:touchStart,onTouchEnd:touchEnd},
+        e("div",{style:{background:mobileAccel?"rgba(225,6,0,0.4)":"rgba(225,6,0,0.15)",border:"2px solid rgba(225,6,0,0.5)",borderRadius:"16px",padding:"16px 40px",fontSize:"16px",fontWeight:700,textTransform:"uppercase",letterSpacing:"2px",transition:"all 0.2s ease",userSelect:"none"}},mobileAccel?"GAZZZZ!":"⬆️ BASILI TUT")
+      ));
+    }
+
+    if (!isMobile && speed===0 && !reachedStop) {
+      racingChildren.push(e("div",{key:"hint",style:{position:"absolute",bottom:"20px",left:"50%",transform:"translateX(-50%)",background:"rgba(0,0,0,0.7)",border:"1px solid rgba(225,6,0,0.3)",borderRadius:"12px",padding:"12px 24px",fontSize:"14px",color:"rgba(255,255,255,0.6)",zIndex:20,animation:"pulse 2s infinite",textAlign:"center"}},"⬆️ Ok tuşu veya Space ile gaz ver!"));
+    }
+
+    racingChildren.push(e("div",{key:"bottom",style:{textAlign:"center",padding:"6px",fontSize:"11px",color:"rgba(255,255,255,0.3)",background:"rgba(0,0,0,0.8)",zIndex:20}},"Scuderia Ferrari • Valentine's GP 2026"));
+
+    children.push(e("div",{key:"racing",style:{position:"relative",zIndex:10,width:"100%",height:"100vh",display:"flex",flexDirection:"column"}},...racingChildren));
+  }
+
+  // PIT STOP CARD
+  if (showCard) {
+    const stop = pitStops[currentStop-1];
+    children.push(e("div",{key:"card",style:{position:"fixed",inset:0,zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",padding:"20px",background:"rgba(0,0,0,0.85)",backdropFilter:"blur(10px)",animation:"fadeIn 0.3s ease-out"}},
+      e("div",{style:{background:"linear-gradient(145deg,#1a1a1a,#0d0d0d)",borderRadius:"24px",maxWidth:"500px",width:"100%",border:"1px solid rgba(225,6,0,0.3)",boxShadow:"0 0 60px rgba(225,6,0,0.2),0 25px 50px rgba(0,0,0,0.5)",overflow:"hidden",animation:"bounceIn 0.5s ease-out"}},
+        e("div",{style:{background:"linear-gradient(135deg,"+(stop?.color||"#E10600")+","+(stop?.color||"#E10600")+"88)",padding:"25px 30px",position:"relative",overflow:"hidden"}},
+          e("div",{style:{position:"absolute",top:"-20px",right:"-20px",width:"100px",height:"100px",borderRadius:"50%",background:"rgba(255,255,255,0.1)"}}),
+          e("div",{style:{display:"flex",alignItems:"center",gap:"12px",position:"relative",zIndex:2}},
+            e("div",{style:{fontSize:"12px",fontWeight:800,background:"rgba(0,0,0,0.3)",padding:"4px 12px",borderRadius:"20px",textTransform:"uppercase",letterSpacing:"2px"}},"Pit Durağı "+currentStop)
+          ),
+          e("div",{style:{fontSize:"40px",marginTop:"10px",position:"relative",zIndex:2}},stop?.icon),
+          e("h2",{style:{fontSize:"clamp(20px,4vw,28px)",fontWeight:900,margin:"8px 0 4px",position:"relative",zIndex:2}},stop?.location),
+          e("div",{style:{fontSize:"14px",opacity:0.8,fontWeight:500,position:"relative",zIndex:2}},stop?.subtitle)
+        ),
+        e("div",{style:{padding:"25px 30px"}},
+          e("p",{style:{fontSize:"clamp(14px,3vw,16px)",lineHeight:1.7,color:"rgba(255,255,255,0.85)",margin:"0 0 25px"}},stop?.text),
+          e("button",{onClick:closeCard,style:{width:"100%",background:"linear-gradient(135deg,#E10600,#B71C1C)",color:"white",border:"none",padding:"14px",fontSize:"16px",fontWeight:700,borderRadius:"12px",cursor:"pointer",textTransform:"uppercase",letterSpacing:"2px",transition:"all 0.3s ease",boxShadow:"0 0 20px rgba(225,6,0,0.3)"},onMouseEnter:ev=>{ev.currentTarget.style.transform="scale(1.02)"},onMouseLeave:ev=>{ev.currentTarget.style.transform="scale(1)"}},currentStop>=7?"🏁 Yarışa Devam!":"⬆️ Sonraki Durağa!")
+        )
+      )
+    ));
+  }
+
+  // CHECKERED FLAG
+  if (showCheckered && gameState!=="finale") {
+    children.push(e("div",{key:"check",style:{position:"fixed",inset:0,zIndex:200,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,0.9)",animation:"fadeIn 0.5s ease-out"}},
+      e("div",{style:{textAlign:"center",animation:"bounceIn 0.5s ease-out"}},
+        e("div",{style:{fontSize:"100px",marginBottom:"20px"}},"🏁"),
+        e("div",{style:{fontSize:"clamp(28px,5vw,48px)",fontWeight:900,color:"white",textTransform:"uppercase",letterSpacing:"4px",textShadow:"0 0 30px rgba(225,6,0,0.5)"}},"BİTİŞ ÇİZGİSİ!")
+      )
+    ));
+  }
+
+  // FINALE
+  if (gameState==="finale") {
+    const finaleChildren = [];
+    confetti.forEach(piece => {
+      finaleChildren.push(e("div",{key:"conf"+piece.id,style:{position:"fixed",left:piece.x+"%",top:piece.y+"%",fontSize:piece.type==="heart"?"20px":"0",width:piece.type==="confetti"?"10px":"auto",height:piece.type==="confetti"?"10px":"auto",background:piece.type==="confetti"?piece.color:"transparent",borderRadius:piece.type==="confetti"?"2px":"0",animation:"confettiFall "+piece.duration+"s "+piece.delay+"s infinite linear",transform:"rotate("+piece.rotation+"deg) scale("+piece.scale+")",zIndex:300,pointerEvents:"none"}},piece.type==="heart"?"❤️":""));
+    });
+    finaleChildren.push(e("div",{key:"bigheart",style:{fontSize:"clamp(60px,15vw,100px)",animation:"heartbeat 1.5s infinite",filter:"drop-shadow(0 0 30px rgba(225,6,0,0.5))",marginBottom:"20px",opacity:revealText?1:0,transition:"opacity 1s ease"}},"❤️"));
+    finaleChildren.push(e("div",{key:"vcard",style:{textAlign:"center",opacity:showValentine?1:0,transform:showValentine?"translateY(0) scale(1)":"translateY(30px) scale(0.9)",transition:"all 1s cubic-bezier(0.34,1.56,0.64,1) 0s"}},
+      e("div",{style:{background:"linear-gradient(145deg,rgba(225,6,0,0.15),rgba(0,0,0,0.3))",border:"2px solid rgba(225,6,0,0.4)",borderRadius:"24px",padding:"clamp(25px,5vw,40px)",boxShadow:"0 0 80px rgba(225,6,0,0.2),inset 0 0 60px rgba(225,6,0,0.05)",position:"relative",overflow:"hidden"}},
+        e("div",{style:{position:"absolute",top:"10px",left:"15px",fontSize:"20px",opacity:0.2}},"❤️"),
+        e("div",{style:{position:"absolute",bottom:"10px",right:"15px",fontSize:"20px",opacity:0.2}},"❤️"),
+        e("h1",{style:{fontSize:"clamp(24px,6vw,44px)",fontWeight:900,background:"linear-gradient(135deg,#E10600,#FF6B6B,#FFD700,#FF6B6B,#E10600)",backgroundSize:"200% auto",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",marginBottom:"15px",animation:"shimmer 3s infinite linear",lineHeight:1.3}},"Will you be my Valentine?"),
+        e("div",{style:{width:"80px",height:"2px",background:"linear-gradient(90deg,transparent,#E10600,transparent)",margin:"20px auto"}}),
+        e("p",{style:{fontSize:"clamp(13px,2.5vw,16px)",color:"rgba(255,255,255,0.5)",fontStyle:"italic",marginBottom:"8px"}},"24 Mart 2024 → 14 Şubat 2026"),
+        e("p",{style:{fontSize:"clamp(14px,3vw,18px)",color:"#E10600",fontWeight:700}},"— ve saymaya devam ❤️"),
+        e("div",{style:{marginTop:"25px",display:"flex",justifyContent:"center",gap:"10px",fontSize:"24px",flexWrap:"wrap"}},
+          ...pitStops.map(stop=>e("span",{key:stop.id,style:{animation:"popIn 0.3s "+(stop.id*0.1)+"s ease-out both"}},stop.icon))
+        )
+      ),
+      e("button",{onClick:resetAll,style:{marginTop:"30px",background:"rgba(255,255,255,0.1)",color:"rgba(255,255,255,0.5)",border:"1px solid rgba(255,255,255,0.2)",padding:"10px 30px",fontSize:"14px",borderRadius:"25px",cursor:"pointer",transition:"all 0.3s ease"},onMouseEnter:ev=>{ev.currentTarget.style.background="rgba(255,255,255,0.2)";ev.currentTarget.style.color="white"},onMouseLeave:ev=>{ev.currentTarget.style.background="rgba(255,255,255,0.1)";ev.currentTarget.style.color="rgba(255,255,255,0.5)"}},"🔄 Tekrar Yarış")
+    ));
+    children.push(e("div",{key:"finale",style:{position:"fixed",inset:0,zIndex:200,display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"20px",background:"radial-gradient(ellipse at center,#1a0000 0%,#0a0a0a 100%)",overflow:"hidden"}},...finaleChildren));
+  }
+
+  return e("div",{style:bg},...children);
+}
+
+ReactDOM.render(e(F1Valentine), document.getElementById("root"));
+</script>
+</body>
+</html>
